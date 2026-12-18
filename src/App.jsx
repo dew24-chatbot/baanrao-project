@@ -3,16 +3,15 @@ import {
   FilePlus2,
   Search,
   Map as MapIcon,
-  ShieldCheck,
   MessageSquare,
   Store,
   PhoneCall,
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import NotificationBell from './components/NotificationBell';
 import ReportForm from './components/ReportForm';
 import TrackStatus from './components/TrackStatus';
 import ComplaintsMap from './components/ComplaintsMap';
-import AdminDashboard from './components/AdminDashboard';
 import CommunityFeed from './components/CommunityFeed';
 import CommunityMarket from './components/CommunityMarket';
 
@@ -24,7 +23,7 @@ const EMERGENCY_CONTACTS = [
 ];
 
 export default function App() {
-  // 'report' | 'track' | 'map' | 'feed' | 'market' | 'admin'
+  // 'report' | 'track' | 'map' | 'feed' | 'market'
   const [activeTab, setActiveTab] = useState('report');
   const [categories, setCategories] = useState([]);
   const [complaints, setComplaints] = useState([]);
@@ -66,11 +65,7 @@ export default function App() {
     [complaints]
   );
 
-  const showStats =
-    activeTab === 'report' ||
-    activeTab === 'track' ||
-    activeTab === 'map' ||
-    activeTab === 'admin';
+  const showStats = activeTab === 'report' || activeTab === 'track' || activeTab === 'map';
 
   const navItems = [
     { id: 'report', label: 'แจ้งปัญหา', icon: FilePlus2 },
@@ -78,7 +73,6 @@ export default function App() {
     { id: 'map', label: 'แผนที่', icon: MapIcon },
     { id: 'feed', label: 'ข่าวสารชุมชน', icon: MessageSquare },
     { id: 'market', label: 'ตลาดนัด', icon: Store },
-    { id: 'admin', label: `แอดมิน (${stats.total})`, icon: ShieldCheck },
   ];
 
   return (
@@ -86,54 +80,52 @@ export default function App() {
       <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
-              ศูนย์กลางชุมชนคลองห้า
+            <h1 className="text-lg font-bold tracking-tight text-stone-900 sm:text-xl">
+              ระบบแจ้งปัญหาชุมชน
             </h1>
+            <p className="text-xs font-medium text-stone-500">
+              กรณีศึกษา หมู่ 9 ตำบลคลองห้า อำเภอคลองหลวง จังหวัดปทุมธานี
+            </p>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 p-1">
-            <span className="px-2 text-xs font-medium text-stone-600">ขนาดตัวอักษร</span>
-            <button
-              type="button"
-              onClick={() => setFontScale(16)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                fontScale === 16
-                  ? 'bg-stone-900 text-white'
-                  : 'text-stone-700 hover:bg-stone-200'
-              }`}
-              title="ตัวอักษรปกติ"
-            >
-              ก
-            </button>
-            <button
-              type="button"
-              onClick={() => setFontScale(18)}
-              className={`rounded-lg px-2.5 py-1 text-sm font-bold transition ${
-                fontScale === 18
-                  ? 'bg-stone-900 text-white'
-                  : 'text-stone-700 hover:bg-stone-200'
-              }`}
-              title="ตัวอักษรใหญ่"
-            >
-              ก+
-            </button>
-            <button
-              type="button"
-              onClick={() => setFontScale(20)}
-              className={`rounded-lg px-2.5 py-1 text-base font-bold transition ${
-                fontScale === 20
-                  ? 'bg-stone-900 text-white'
-                  : 'text-stone-700 hover:bg-stone-200'
-              }`}
-              title="ตัวอักษรใหญ่มาก"
-            >
-              ก++
-            </button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 p-1">
+              <span className="px-2 text-xs font-medium text-stone-600">ขนาดตัวอักษร</span>
+              <button
+                type="button"
+                onClick={() => setFontScale(16)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  fontScale === 16 ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                ก
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale(18)}
+                className={`rounded-lg px-2.5 py-1 text-sm font-bold transition ${
+                  fontScale === 18 ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                ก+
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale(20)}
+                className={`rounded-lg px-2.5 py-1 text-base font-bold transition ${
+                  fontScale === 20 ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                ก++
+              </button>
+            </div>
+
+            <NotificationBell role="citizen" />
           </div>
         </div>
 
         <div className="border-t border-stone-100 bg-stone-50/70">
-          <nav className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-4 py-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <nav className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-4 py-2.5 sm:grid-cols-3 lg:grid-cols-5">
             {navItems.map(({ id, label, icon: Icon }) => {
               const active = activeTab === id;
               return (
@@ -193,17 +185,8 @@ export default function App() {
         {activeTab === 'feed' && <CommunityFeed />}
 
         {activeTab === 'market' && <CommunityMarket />}
-
-        {activeTab === 'admin' && (
-          <AdminDashboard
-            complaints={complaints}
-            categories={categories}
-            onRefreshAll={refreshAllData}
-          />
-        )}
       </main>
 
-      {/* สมุดโทรศัพท์ฉุกเฉินท้ายเว็บ */}
       <footer className="mt-10 border-t border-stone-200 bg-white">
         <div className="mx-auto max-w-6xl px-4 py-6">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-stone-900">

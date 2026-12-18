@@ -1,110 +1,101 @@
 import React, { useState } from 'react';
+import { Search } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { STATUS_META } from '../constants/complaintMeta';
+import BeforeAfterGallery from './BeforeAfterGallery';
 
 export default function TrackStatus() {
-  const [searchCode, setSearchCode] = useState('');
-  const [trackedItem, setTrackedItem] = useState(null);
-  const [trackSearched, setTrackSearched] = useState(false);
+  const [ticketQuery, setTicketQuery] = useState('');
+  const [result, setResult] = useState(null);
+  const [searched, setSearched] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  async function handleTrackSearch(e) {
+  async function handleSearch(e) {
     e.preventDefault();
-    const code = searchCode.trim();
+    const code = ticketQuery.trim().replace(/^#/, '');
     if (!code) return;
 
-    setTrackSearched(true);
-    const { data } = await supabase
-      .from('complaints')
-      .select('*, categories(category_name)')
-      .eq('ticket_code', code)
-      .maybeSingle();
+    setLoading(true);
+    setSearched(true);
+    try {
+      const { data, error } = await supabase
+        .from('complaints')
+        .select('*, categories(category_name)')
+        .eq('ticket_code', code)
+        .maybeSingle();
 
-    setTrackedItem(data || null);
+      if (error) throw error;
+      setResult(data || null);
+    } catch (err) {
+      alert(`ค้นหาไม่สำเร็จ: ${err.message}`);
+      setResult(null);
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div className="rounded-2xl border border-neutral-200 bg-white p-6">
-        <h2 className="mb-3 text-lg font-bold text-neutral-900">ติดตามสถานะเรื่องร้องเรียน</h2>
-        <form onSubmit={handleTrackSearch} className="flex gap-2">
+        <h2 className="mb-4 text-lg font-bold text-neutral-900">ติดตามสถานะเรื่องร้องเรียน</h2>
+        <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
           <input
             type="text"
-            value={searchCode}
-            onChange={(e) => setSearchCode(e.target.value)}
-            placeholder="กรอกรหัสตั๋ว 8 หลัก (เช่น 86817436)"
-            className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-900 focus:outline-none"
+            value={ticketQuery}
+            onChange={(e) => setTicketQuery(e.target.value)}
+            placeholder="กรอกรหัสติดตาม 8 หลัก เช่น 54654253"
+            className="min-w-[220px] flex-1 rounded-xl border border-neutral-300 px-3.5 py-2.5 text-sm focus:border-neutral-900 focus:outline-none"
           />
           <button
             type="submit"
-            className="rounded-lg bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800"
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
           >
-            ค้นหา
+            <Search className="h-4 w-4" />
+            {loading ? 'กำลังค้นหา...' : 'ค้นหาสถานะ'}
           </button>
         </form>
       </div>
 
-      {trackSearched && !trackedItem && (
-        <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-500">
-          ไม่พบข้อมูลเรื่องร้องเรียนสำหรับรหัสนี้
+      {searched && !loading && !result && (
+        <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500">
+          ไม่พบรหัสเรื่องร้องเรียนที่ระบุ กรุณาตรวจสอบรหัส 8 หลักอีกครั้ง
         </div>
       )}
 
-      {trackedItem && (
+      {result && (
         <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="font-mono text-xs font-semibold text-neutral-500 select-all">
-                รหัสเรื่อง: {trackedItem.ticket_code}
-              </span>
-              <h3 className="text-lg font-bold text-neutral-900">{trackedItem.title}</h3>
-              <p className="text-xs text-neutral-500">
-                หมวดหมู่:{' '}
-                {trackedItem.categories?.category_name || trackedItem.custom_category || '-'}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded border border-neutral-300 bg-neutral-100 px-2 py-0.5 font-mono text-xs font-bold">
+                  #{result.ticket_code}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    STATUS_META[result.status]?.badge || 'bg-neutral-100'
+                  }`}
+                >
+                  {STATUS_META[result.status]?.label || result.status}
+                </span>
+              </div>
+              <h3 className="mt-2 text-lg font-bold text-neutral-900">{result.title}</h3>
+              <p className="mt-1 text-sm text-neutral-600">{result.description}</p>
+              <p className="mt-2 text-xs text-neutral-500">
+                หมวดหมู่: {result.categories?.category_name || result.custom_category || '-'} |
+                สถานที่: {result.location_name || '-'} | วันที่แจ้ง:{' '}
+                {result.created_at ? new Date(result.created_at).toLocaleString('th-TH') : '-'}
               </p>
             </div>
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                STATUS_META[trackedItem.status]?.badge || 'bg-neutral-100'
-              }`}
-            >
-              {STATUS_META[trackedItem.status]?.label || trackedItem.status}
-            </span>
           </div>
 
-          <p className="text-sm text-neutral-700">{trackedItem.description}</p>
-          <p className="text-xs text-neutral-500">สถานที่: {trackedItem.location_name || '-'}</p>
-
-          {(trackedItem.image_path || trackedItem.progress_image) && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {trackedItem.image_path && (
-                <div>
-                  <p className="mb-1 text-xs font-medium text-neutral-500">ก่อนแก้ไข (รูปแจ้งเรื่อง)</p>
-                  <img
-                    src={trackedItem.image_path}
-                    alt="ก่อนแก้ไข"
-                    className="h-48 w-full rounded-xl border border-neutral-200 object-cover"
-                  />
-                </div>
-              )}
-              {trackedItem.progress_image && (
-                <div>
-                  <p className="mb-1 text-xs font-medium text-neutral-500">หลังแก้ไข (รูปความคืบหน้า)</p>
-                  <img
-                    src={trackedItem.progress_image}
-                    alt="หลังแก้ไข"
-                    className="h-48 w-full rounded-xl border border-neutral-200 object-cover"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {trackedItem.progress_notes && (
-            <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-              <p className="text-xs font-semibold text-neutral-800">บันทึกความคืบหน้าจากเจ้าหน้าที่</p>
-              <p className="mt-1 text-sm text-neutral-700">{trackedItem.progress_notes}</p>
-            </div>
-          )}
+          <BeforeAfterGallery
+            beforeImage={result.image_path}
+            afterImage={result.progress_image}
+            notes={result.progress_notes}
+            emptyAfterText="รอเจ้าหน้าที่อัปโหลดรูปหลังแก้ไข"
+            compact
+          />
         </div>
       )}
     </div>
