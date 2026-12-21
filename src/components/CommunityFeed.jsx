@@ -3,11 +3,13 @@ import {
   Heart,
   MessageSquare,
   Trash2,
+  Pencil,
   ImagePlus,
   Send,
   CornerDownRight,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { supabase, uploadComplaintImage } from '../supabaseClient';
 
@@ -17,6 +19,23 @@ const OFFICIAL_ROLES = [
   'ผู้ช่วยผู้ใหญ่บ้าน หมู่ 9',
   'คณะกรรมการหมู่บ้าน หมู่ 9',
 ];
+const OWNER_KEY_STORAGE = 'baanrao_m9_owner_key';
+
+function getOrCreateOwnerKey() {
+  try {
+    let key = localStorage.getItem(OWNER_KEY_STORAGE);
+    if (!key) {
+      key =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `owner_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(OWNER_KEY_STORAGE, key);
+    }
+    return key;
+  } catch {
+    return null;
+  }
+}
 
 function isOfficialPost(post) {
   if (post?.is_official === true) return true;
@@ -31,12 +50,13 @@ function isOfficialPost(post) {
 
 export default function CommunityFeed({ variant = 'citizen' }) {
   const isOfficialMode = variant === 'receiver';
+  const [ownerKey] = useState(() => getOrCreateOwnerKey());
 
   const [posts, setPosts] = useState([]);
   const [commentsByPost, setCommentsByPost] = useState({});
   const [loading, setLoading] = useState(true);
   const [selectedTag, setSelectedTag] = useState('ทั้งหมด');
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'official' | 'citizen'
+  const [sourceFilter, setSourceFilter] = useState('all');
 
   const [officialRole, setOfficialRole] = useState(OFFICIAL_ROLES[0]);
   const [authorName, setAuthorName] = useState('');
@@ -46,6 +66,14 @@ export default function CommunityFeed({ variant = 'citizen' }) {
   const [content, setContent] = useState('');
   const [imageFile, setImageFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // State สำหรับแก้ไขโพสต์
+  const [editingPost, setEditingPost] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editTag, setEditTag] = useState('พูดคุย');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingPostId, setDeletingPostId] = useState(null);
 
   const [commentDrafts, setCommentDrafts] = useState({});
   const [commentSubmittingId, setCommentSubmittingId] = useState(null);
@@ -64,6 +92,11 @@ export default function CommunityFeed({ variant = 'citizen' }) {
   useEffect(() => {
     fetchFeedData();
   }, []);
+
+  function canManagePost(post) {
+    if (!ownerKey || !post?.owner_key) return false;
+    return post.owner_key === ownerKey;
+  }
 
   async function fetchFeedData() {
     setLoading(true);
@@ -115,6 +148,7 @@ export default function CommunityFeed({ variant = 'citizen' }) {
         author_name: finalAuthorName,
         author_phone: isOfficialMode ? authorPhone.trim() || null : authorPhone.trim(),
         author_device: navigator.userAgent,
+        owner_key: ownerKey,
         is_official: isOfficialMode,
         official_role: isOfficialMode ? officialRole : null,
         tag,
@@ -149,6 +183,79 @@ export default function CommunityFeed({ variant = 'citizen' }) {
       alert(err.message || 'โพสต์ข้อความไม่สำเร็จ');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function openEditModal(post) {
+    if (!canManagePost(post)) return;
+    setEditingPost(post);
+    setEditTitle(post.title || '');
+    setEditContent(post.content || '');
+    setEditTag(post.tag || 'พูดคุย');
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    if (!editingPost || !canManagePost(editingPost)) return;
+    if (!editTitle.trim() || !editContent.trim()) {
+      alert('กรุณากรอกหัวข้อและรายละเอียด');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const { data, error } = await supabase
+        .from('community_posts')
+        .update({
+          title: editTitle.trim(),
+          content: editContent.trim(),
+          tag: editTag,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', editingPost.id)
+        .eq('owner_key', ownerKey)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        alert('ไม่สามารถแก้ไขโพสต์นี้ได้ (ไม่ใช่เจ้าของโพสต์)');
+        return;
+      }
+
+      setEditingPost(null);
+      await fetchFeedData();
+    } catch (err) {
+      alert(err.message || 'แก้ไขโพสต์ไม่สำเร็จ');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeletePost(post) {
+    if (!canManagePost(post)) return;
+    const confirmed = window.confirm('ต้องการลบโพสต์นี้ใช่หรือไม่?');
+    if (!confirmed) return;
+
+    setDeletingPostId(post.id);
+    try {
+      const { data, error } = await supabase
+        .from('community_posts')
+        .delete()
+        .eq('id', post.id)
+        .eq('owner_key', ownerKey)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        alert('ไม่สามารถลบโพสต์นี้ได้ (ไม่ใช่เจ้าของโพสต์)');
+        return;
+      }
+
+      setPosts((prev) => prev.filter((item) => item.id !== post.id));
+    } catch (err) {
+      alert(err.message || 'ลบโพสต์ไม่สำเร็จ');
+    } finally {
+      setDeletingPostId(null);
     }
   }
 
@@ -500,6 +607,7 @@ export default function CommunityFeed({ variant = 'citizen' }) {
         ) : (
           filteredPosts.map((post) => {
             const official = isOfficialPost(post);
+            const isOwner = canManagePost(post);
             const postComments = commentsByPost[post.id] || [];
             const draft = commentDrafts[post.id] || { name: '', text: '' };
 
@@ -512,31 +620,58 @@ export default function CommunityFeed({ variant = 'citizen' }) {
                     : 'border-stone-200 border-l-stone-300 bg-white'
                 }`}
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  {official ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-semibold text-white">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      ประกาศทางการ
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {official ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-semibold text-white">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        ประกาศทางการ
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                        <Users className="h-3.5 w-3.5" />
+                        โพสต์ชาวบ้าน
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        official
+                          ? 'border-blue-200 bg-white text-blue-800'
+                          : 'border-stone-300 bg-white text-stone-800'
+                      }`}
+                    >
+                      {post.tag}
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
-                      <Users className="h-3.5 w-3.5" />
-                      โพสต์ชาวบ้าน
+                    <span className="text-xs font-medium text-stone-700">{post.author_name}</span>
+                    <span className="text-xs text-stone-400">
+                      {post.created_at ? new Date(post.created_at).toLocaleString('th-TH') : ''}
                     </span>
+                    {post.updated_at && (
+                      <span className="text-[11px] text-stone-400">(แก้ไขแล้ว)</span>
+                    )}
+                  </div>
+
+                  {isOwner && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        แก้ไข
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingPostId === post.id}
+                        onClick={() => handleDeletePost(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingPostId === post.id ? 'กำลังลบ...' : 'ลบ'}
+                      </button>
+                    </div>
                   )}
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                      official
-                        ? 'border-blue-200 bg-white text-blue-800'
-                        : 'border-stone-300 bg-white text-stone-800'
-                    }`}
-                  >
-                    {post.tag}
-                  </span>
-                  <span className="text-xs font-medium text-stone-700">{post.author_name}</span>
-                  <span className="text-xs text-stone-400">
-                    • {post.created_at ? new Date(post.created_at).toLocaleString('th-TH') : ''}
-                  </span>
                 </div>
 
                 <h3 className="text-base font-bold text-stone-900">{post.title}</h3>
@@ -619,6 +754,80 @@ export default function CommunityFeed({ variant = 'citizen' }) {
           })
         )}
       </div>
+
+      {/* Modal แก้ไขโพสต์ */}
+      {editingPost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSaveEdit}
+            className="w-full max-w-lg space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-stone-900">แก้ไขโพสต์ของฉัน</h3>
+              <button
+                type="button"
+                onClick={() => setEditingPost(null)}
+                className="rounded-lg p-1 text-stone-500 hover:bg-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">หมวดหมู่</label>
+              <select
+                value={editTag}
+                onChange={(e) => setEditTag(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              >
+                <option value="พูดคุย">พูดคุย</option>
+                <option value="ข่าวสาร">ข่าวสาร</option>
+                <option value="แจ้งเตือน">แจ้งเตือน</option>
+                <option value="ของหาย">ของหาย</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">หัวข้อ</label>
+              <input
+                type="text"
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">รายละเอียด</label>
+              <textarea
+                rows={4}
+                required
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingPost(null)}
+                className="rounded-lg border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+              >
+                {savingEdit ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,14 +3,33 @@ import {
   Store,
   Phone,
   Trash2,
+  Pencil,
   ImagePlus,
   CheckCircle2,
   Plus,
   MessageCircle,
+  X,
 } from 'lucide-react';
 import { supabase, uploadComplaintImage } from '../supabaseClient';
 
 const POST_TYPES = ['ทั้งหมด', 'ขาย', 'รับซื้อ', 'แจกฟรี'];
+const OWNER_KEY_STORAGE = 'baanrao_m9_owner_key';
+
+function getOrCreateOwnerKey() {
+  try {
+    let key = localStorage.getItem(OWNER_KEY_STORAGE);
+    if (!key) {
+      key =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `owner_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(OWNER_KEY_STORAGE, key);
+    }
+    return key;
+  } catch {
+    return null;
+  }
+}
 
 function formatLineUrl(lineId) {
   const cleaned = String(lineId || '').trim().replace(/^@/, '');
@@ -21,7 +40,20 @@ function formatLineUrl(lineId) {
   return `https://line.me/ti/p/~${encodeURIComponent(cleaned)}`;
 }
 
+function extractLineIdFromDescription(desc) {
+  const match = String(desc || '').match(/LINE ID:\s*@?([^\s\n]+)/i);
+  return match ? match[1] : null;
+}
+
+function stripLineIdFromDescription(desc) {
+  return String(desc || '')
+    .replace(/\n?LINE ID:\s*@?[^\s\n]+/gi, '')
+    .trim();
+}
+
 export default function CommunityMarket() {
+  const [ownerKey] = useState(() => getOrCreateOwnerKey());
+
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState('ทั้งหมด');
@@ -37,6 +69,16 @@ export default function CommunityMarket() {
   const [imageFile, setImageFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // State สำหรับแก้ไขประกาศสินค้า
+  const [editingItem, setEditingItem] = useState(null);
+  const [editPostType, setEditPostType] = useState('ขาย');
+  const [editTitle, setEditTitle] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editLineId, setEditLineId] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState(null);
+
   const previewUrl = useMemo(() => {
     if (!imageFile) return null;
     return URL.createObjectURL(imageFile);
@@ -51,6 +93,11 @@ export default function CommunityMarket() {
   useEffect(() => {
     fetchItems();
   }, []);
+
+  function canManageItem(item) {
+    if (!ownerKey || !item?.owner_key) return false;
+    return item.owner_key === ownerKey;
+  }
 
   async function fetchItems() {
     setLoading(true);
@@ -86,6 +133,7 @@ export default function CommunityMarket() {
           contact_phone: contactPhone.trim(),
           seller_phone: contactPhone.trim(),
           seller_device: navigator.userAgent,
+          owner_key: ownerKey,
           post_type: postType,
           title: title.trim(),
           price: finalPrice,
@@ -97,7 +145,6 @@ export default function CommunityMarket() {
 
       if (error) throw error;
 
-      // ส่งแจ้งเตือนจุดสีแดงไปที่กระดิ่งของ "ประชาชน"
       await supabase.from('notifications').insert([
         {
           target_role: 'citizen',
@@ -128,23 +175,104 @@ export default function CommunityMarket() {
     }
   }
 
-  async function handleToggleSold(item) {
-    const nextStatus = item.status === 'sold' ? 'available' : 'sold';
-    const { error } = await supabase
-      .from('market_items')
-      .update({ status: nextStatus })
-      .eq('id', item.id);
+  function openEditModal(item) {
+    if (!canManageItem(item)) return;
+    setEditingItem(item);
+    setEditPostType(item.post_type || 'ขาย');
+    setEditTitle(item.title || '');
+    setEditPrice(String(item.price ?? 0));
+    setEditLineId(extractLineIdFromDescription(item.description) || '');
+    setEditDescription(stripLineIdFromDescription(item.description));
+  }
 
-    if (error) {
-      alert(`อัปเดตสถานะไม่สำเร็จ: ${error.message}`);
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    if (!editingItem || !canManageItem(editingItem)) return;
+    if (!editTitle.trim()) {
+      alert('กรุณากรอกชื่อสินค้า');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const cleanLine = editLineId.trim().replace(/^@/, '');
+      const noteWithLine = cleanLine
+        ? `${editDescription.trim() ? `${editDescription.trim()}\n` : ''}LINE ID: @${cleanLine}`
+        : editDescription.trim() || null;
+
+      const finalPrice = editPostType === 'แจกฟรี' ? 0 : Number(editPrice || 0);
+
+      const { data, error } = await supabase
+        .from('market_items')
+        .update({
+          post_type: editPostType,
+          title: editTitle.trim(),
+          price: finalPrice,
+          description: noteWithLine,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', editingItem.id)
+        .eq('owner_key', ownerKey)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        alert('ไม่สามารถแก้ไขประกาศนี้ได้ (ไม่ใช่เจ้าของประกาศ)');
+        return;
+      }
+
+      setEditingItem(null);
+      await fetchItems();
+    } catch (err) {
+      alert(err.message || 'แก้ไขประกาศไม่สำเร็จ');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeleteItem(item) {
+    if (!canManageItem(item)) return;
+    const confirmed = window.confirm('ต้องการลบประกาศสินค้านี้ใช่หรือไม่?');
+    if (!confirmed) return;
+
+    setDeletingItemId(item.id);
+    try {
+      const { data, error } = await supabase
+        .from('market_items')
+        .delete()
+        .eq('id', item.id)
+        .eq('owner_key', ownerKey)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        alert('ไม่สามารถลบประกาศนี้ได้ (ไม่ใช่เจ้าของประกาศ)');
+        return;
+      }
+
+      setItems((prev) => prev.filter((row) => row.id !== item.id));
+    } catch (err) {
+      alert(err.message || 'ลบประกาศไม่สำเร็จ');
+    } finally {
+      setDeletingItemId(null);
+    }
+  }
+
+  async function handleToggleSold(item) {
+    if (!canManageItem(item)) return;
+    const nextStatus = item.status === 'sold' ? 'available' : 'sold';
+    const { data, error } = await supabase
+      .from('market_items')
+      .update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .eq('id', item.id)
+      .eq('owner_key', ownerKey)
+      .select('id');
+
+    if (error || !data?.length) {
+      alert(`อัปเดตสถานะไม่สำเร็จ: ${error?.message || 'ไม่ใช่เจ้าของประกาศ'}`);
       return;
     }
     await fetchItems();
-  }
-
-  function extractLineIdFromDescription(desc) {
-    const match = String(desc || '').match(/LINE ID:\s*@?([^\s\n]+)/i);
-    return match ? match[1] : null;
   }
 
   const filteredItems = useMemo(() => {
@@ -341,6 +469,7 @@ export default function CommunityMarket() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredItems.map((item) => {
             const isSold = item.status === 'sold';
+            const isOwner = canManageItem(item);
             const parsedLineId = extractLineIdFromDescription(item.description);
             const lineUrl = formatLineUrl(parsedLineId);
 
@@ -365,13 +494,37 @@ export default function CommunityMarket() {
 
                 <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full border border-stone-300 bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-800">
-                      {item.post_type}
-                    </span>
-                    {isSold && (
-                      <span className="rounded-full bg-stone-900 px-2.5 py-0.5 text-xs font-semibold text-white">
-                        ขายแล้ว
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full border border-stone-300 bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-800">
+                        {item.post_type}
                       </span>
+                      {isSold && (
+                        <span className="rounded-full bg-stone-900 px-2.5 py-0.5 text-xs font-semibold text-white">
+                          ขายแล้ว
+                        </span>
+                      )}
+                    </div>
+
+                    {isOwner && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingItemId === item.id}
+                          onClick={() => handleDeleteItem(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {deletingItemId === item.id ? '...' : 'ลบ'}
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -388,7 +541,10 @@ export default function CommunityMarket() {
                     </p>
                   )}
 
-                  <p className="mt-2 text-xs text-stone-500">ผู้ประกาศ: {item.seller_name}</p>
+                  <p className="mt-2 text-xs text-stone-500">
+                    ผู้ประกาศ: {item.seller_name}
+                    {item.updated_at ? ' · แก้ไขแล้ว' : ''}
+                  </p>
 
                   <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
                     {item.contact_phone && (
@@ -411,19 +567,119 @@ export default function CommunityMarket() {
                         ทัก LINE
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSold(item)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100"
-                      title={isSold ? 'เปลี่ยนเป็นยังมีอยู่' : 'ทำเครื่องหมายว่าขายแล้ว'}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    </button>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSold(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                        title={isSold ? 'เปลี่ยนเป็นยังมีอยู่' : 'ทำเครื่องหมายว่าขายแล้ว'}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal แก้ไขประกาศสินค้า */}
+      {editingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSaveEdit}
+            className="w-full max-w-lg space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-stone-900">แก้ไขประกาศสินค้าของฉัน</h3>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="rounded-lg p-1 text-stone-500 hover:bg-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">ประเภท</label>
+                <select
+                  value={editPostType}
+                  onChange={(e) => setEditPostType(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                >
+                  <option value="ขาย">ขาย</option>
+                  <option value="รับซื้อ">รับซื้อ</option>
+                  <option value="แจกฟรี">แจกฟรี</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">ราคา (บาท)</label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={editPostType === 'แจกฟรี'}
+                  value={editPostType === 'แจกฟรี' ? '0' : editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm disabled:bg-stone-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">ชื่อสินค้า</label>
+              <input
+                type="text"
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">LINE ID</label>
+              <input
+                type="text"
+                value={editLineId}
+                onChange={(e) => setEditLineId(e.target.value)}
+                placeholder="เช่น pa_daeng5"
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">
+                รายละเอียดเพิ่มเติม
+              </label>
+              <textarea
+                rows={3}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="rounded-lg border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+              >
+                {savingEdit ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
