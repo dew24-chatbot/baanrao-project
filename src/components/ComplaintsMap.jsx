@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { STATUS_META, escapeHtml } from '../constants/complaintMeta';
+import { M9_CENTER, M9_RADIUS_METERS } from '../utils/geoFenceM9';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -15,6 +16,7 @@ export default function ComplaintsMap({ complaints }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const boundaryCircleRef = useRef(null);
 
   const mappedItems = useMemo(
     () =>
@@ -34,17 +36,31 @@ export default function ComplaintsMap({ complaints }) {
     const defaultCenter =
       mappedItems.length > 0
         ? [Number(mappedItems[0].latitude), Number(mappedItems[0].longitude)]
-        : [14.0373132, 100.7308388];
+        : [M9_CENTER.lat, M9_CENTER.lng];
 
-    const map = L.map(mapContainerRef.current).setView(defaultCenter, 12);
+    const map = L.map(mapContainerRef.current).setView(defaultCenter, 14);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
 
+    const boundaryCircle = L.circle([M9_CENTER.lat, M9_CENTER.lng], {
+      radius: M9_RADIUS_METERS,
+      color: '#171717',
+      weight: 2,
+      fillColor: '#171717',
+      fillOpacity: 0.06,
+      interactive: false,
+    }).addTo(map);
+
+    boundaryCircleRef.current = boundaryCircle;
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
 
     return () => {
+      if (boundaryCircleRef.current) {
+        map.removeLayer(boundaryCircleRef.current);
+        boundaryCircleRef.current = null;
+      }
       map.remove();
       mapInstanceRef.current = null;
     };
@@ -84,6 +100,8 @@ export default function ComplaintsMap({ complaints }) {
 
     if (bounds.length > 0) {
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+    } else {
+      map.setView([M9_CENTER.lat, M9_CENTER.lng], 14);
     }
   }, [mappedItems]);
 
@@ -93,7 +111,7 @@ export default function ComplaintsMap({ complaints }) {
         <h2 className="text-base font-bold text-neutral-900">แผนที่จุดแจ้งปัญหาชุมชน</h2>
         <p className="text-xs text-neutral-500">
           แสดงหมุดที่มีพิกัดละติจูดและลองจิจูดทั้งหมด ({mappedItems.length} รายการจาก{' '}
-          {complaints.length} เรื่อง)
+          {complaints.length} เรื่อง) • เส้นวงกลมแสดงขอบเขตหมู่ 9 ต.คลองห้า
         </p>
       </div>
       <div
