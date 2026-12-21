@@ -4,6 +4,13 @@ import 'leaflet/dist/leaflet.css';
 import { Copy, Check, MapPin, Trash2, AlertTriangle } from 'lucide-react';
 import { supabase, uploadComplaintImage } from '../supabaseClient';
 import { STATUS_META, notifyNewComplaint } from '../constants/complaintMeta';
+import {
+  M9_CENTER,
+  M9_BOUNDS,
+  M9_BOX_POLYGON,
+  distanceMeters,
+  isInsideMoo9,
+} from '../utils/geoFenceM9';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -12,13 +19,7 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
 
-// ขอบเขตหมู่ 9 ต.คลองห้า (ปรับ lat, lng และรัศมีให้ตรงกับจุดศูนย์กลางหมู่ 9 จริง)
-const M9_CENTER = { lat: 14.0373132, lng: 100.7308388 };
-const M9_RADIUS_METERS = 1800;
-const M9_BOUNDS = [
-  [M9_CENTER.lat - 0.035, M9_CENTER.lng - 0.045],
-  [M9_CENTER.lat + 0.035, M9_CENTER.lng + 0.045],
-];
+const [[MIN_LAT, MIN_LNG], [MAX_LAT, MAX_LNG]] = M9_BOUNDS;
 
 const initialForm = {
   category_id: '',
@@ -36,22 +37,19 @@ const initialForm = {
   reporter_phone: '',
 };
 
-function distanceMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (v) => (v * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function isInsideMoo9(lat, lng) {
-  const latNum = Number(lat);
-  const lngNum = Number(lng);
-  if (Number.isNaN(latNum) || Number.isNaN(lngNum)) return false;
-  return distanceMeters(latNum, lngNum, M9_CENTER.lat, M9_CENTER.lng) <= M9_RADIUS_METERS;
+function validateCoordPair(latVal, lngVal) {
+  if (latVal === '' || lngVal === '') {
+    return 'กรุณาระบุพิกัดละติจูดและลองจิจูดให้อยู่ในกรอบเขตหมู่ 9 ต.คลองห้า';
+  }
+  const latNum = Number(latVal);
+  const lngNum = Number(lngVal);
+  if (Number.isNaN(latNum) || Number.isNaN(lngNum)) {
+    return 'รูปแบบพิกัดไม่ถูกต้อง';
+  }
+  if (!isInsideMoo9(latNum, lngNum)) {
+    return `พิกัดอยู่นอกกรอบเขตหมู่ 9 ต.คลองห้า (Lat: ${MIN_LAT.toFixed(5)} ถึง ${MAX_LAT.toFixed(5)}, Lng: ${MIN_LNG.toFixed(5)} ถึง ${MAX_LNG.toFixed(5)})`;
+  }
+  return '';
 }
 
 function LocationPickerMap({ latitude, longitude, onPick, onOutOfBounds }) {
@@ -77,12 +75,12 @@ function LocationPickerMap({ latitude, longitude, onPick, onOutOfBounds }) {
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
 
-    L.circle([M9_CENTER.lat, M9_CENTER.lng], {
-      radius: M9_RADIUS_METERS,
+    const boundaryBox = L.polygon(M9_BOX_POLYGON, {
       color: '#171717',
       weight: 2,
       fillColor: '#171717',
       fillOpacity: 0.08,
+      interactive: false,
     }).addTo(map);
 
     map.on('click', (e) => {
@@ -98,6 +96,7 @@ function LocationPickerMap({ latitude, longitude, onPick, onOutOfBounds }) {
     mapRef.current = map;
 
     return () => {
+      map.removeLayer(boundaryBox);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -148,9 +147,18 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
   const [createdTicket, setCreatedTicket] = useState(null);
   const [duplicateAlert, setDuplicateAlert] = useState(null);
   const [zoneError, setZoneError] = useState('');
+  const [coordError, setCoordError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedRecentId, setCopiedRecentId] = useState(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+
+  const isCoordOutOfBounds = useMemo(() => {
+    if (form.latitude === '' || form.longitude === '') return false;
+    const latNum = Number(form.latitude);
+    const lngNum = Number(form.longitude);
+    if (Number.isNaN(latNum) || Number.isNaN(lngNum)) return true;
+    return !isInsideMoo9(latNum, lngNum);
+  }, [form.latitude, form.longitude]);
 
   const previewUrl = useMemo(() => {
     if (!reportImage) return null;
@@ -163,15 +171,48 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
     };
   }, [previewUrl]);
 
-  function notifyOutOfZone() {
-    const msg = 'สามารถปักหมุดและแจ้งปัญหาได้เฉพาะพื้นที่หมู่ 9 ต.คลองห้า เท่านั้น';
+  function notifyOutOfZone(customMessage) {
+    const msg =
+      customMessage ||
+      'สามารถปักหมุดและแจ้งปัญหาได้เฉพาะในกรอบเขตหมู่ 9 ต.คลองห้า เท่านั้น';
     setZoneError(msg);
+    setCoordError(msg);
     alert(msg);
   }
 
-  function handleCoordChange(field, value) {
-    setZoneError('');
-    setForm((prev) => ({ ...prev, [field]: value }));
+  function handleCoordChange(field, rawValue) {
+    if (!/^-?\d*\.?\d*$/.test(rawValue)) return;
+
+    const nextLat = field === 'latitude' ? rawValue : form.latitude;
+    const nextLng = field === 'longitude' ? rawValue : form.longitude;
+
+    setForm((prev) => ({ ...prev, [field]: rawValue }));
+
+    if (
+      nextLat !== '' &&
+      nextLng !== '' &&
+      !Number.isNaN(Number(nextLat)) &&
+      !Number.isNaN(Number(nextLng))
+    ) {
+      const msg = isInsideMoo9(nextLat, nextLng)
+        ? ''
+        : validateCoordPair(nextLat, nextLng);
+      setCoordError(msg);
+      setZoneError(msg);
+    } else {
+      setCoordError('');
+      setZoneError('');
+    }
+  }
+
+  function handleCoordBlur() {
+    if (form.latitude === '' && form.longitude === '') {
+      setCoordError('');
+      return;
+    }
+    const msg = validateCoordPair(form.latitude, form.longitude);
+    setCoordError(msg);
+    if (msg) setZoneError(msg);
   }
 
   function handleGetCurrentLocation() {
@@ -190,6 +231,7 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
           return;
         }
         setZoneError('');
+        setCoordError('');
         setForm((prev) => ({
           ...prev,
           latitude: lat.toFixed(8),
@@ -289,8 +331,9 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
   }
 
   async function saveComplaint() {
-    if (form.latitude === '' || form.longitude === '' || !isInsideMoo9(form.latitude, form.longitude)) {
-      notifyOutOfZone();
+    const coordMsg = validateCoordPair(form.latitude, form.longitude);
+    if (coordMsg) {
+      notifyOutOfZone(coordMsg);
       return;
     }
 
@@ -349,6 +392,7 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
       setCreatedTicket(data);
       setDuplicateAlert(null);
       setZoneError('');
+      setCoordError('');
       setCopiedCode(false);
       setForm(initialForm);
       setReportImage(null);
@@ -372,8 +416,9 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
       return;
     }
 
-    if (form.latitude === '' || form.longitude === '' || !isInsideMoo9(form.latitude, form.longitude)) {
-      notifyOutOfZone();
+    const coordMsg = validateCoordPair(form.latitude, form.longitude);
+    if (coordMsg) {
+      notifyOutOfZone(coordMsg);
       return;
     }
 
@@ -422,7 +467,7 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
                   </button>
                   <button
                     type="button"
-                    disabled={submitting}
+                    disabled={submitting || isCoordOutOfBounds}
                     onClick={saveComplaint}
                     className="rounded-lg bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
                   >
@@ -580,7 +625,7 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
           <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-neutral-700">
-                พิกัดตำแหน่ง (Latitude / Longitude) — ปักหมุดได้เฉพาะในวงกลมเขตหมู่ 9
+                พิกัดตำแหน่ง (Latitude / Longitude) — ปักหมุดและกรอกได้เฉพาะในกรอบเขตหมู่ 9
               </span>
               <button
                 type="button"
@@ -592,27 +637,37 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
                 {gpsLoading ? 'กำลังดึงพิกัด...' : 'ดึงพิกัดปัจจุบัน'}
               </button>
             </div>
-            {zoneError && (
+            {(zoneError || coordError) && (
               <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
-                {zoneError}
+                {coordError || zoneError}
               </p>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <input
-                type="number"
-                step="any"
+                type="text"
+                inputMode="decimal"
                 value={form.latitude}
                 onChange={(e) => handleCoordChange('latitude', e.target.value)}
-                placeholder="Latitude (เช่น 14.03731320)"
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 focus:outline-none"
+                onBlur={handleCoordBlur}
+                placeholder={`Latitude (เช่น ${M9_CENTER.lat.toFixed(6)})`}
+                className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none ${
+                  isCoordOutOfBounds
+                    ? 'border-red-500 focus:border-red-600'
+                    : 'border-neutral-300 focus:border-neutral-900'
+                }`}
               />
               <input
-                type="number"
-                step="any"
+                type="text"
+                inputMode="decimal"
                 value={form.longitude}
                 onChange={(e) => handleCoordChange('longitude', e.target.value)}
-                placeholder="Longitude (เช่น 100.73083880)"
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 focus:outline-none"
+                onBlur={handleCoordBlur}
+                placeholder={`Longitude (เช่น ${M9_CENTER.lng.toFixed(6)})`}
+                className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none ${
+                  isCoordOutOfBounds
+                    ? 'border-red-500 focus:border-red-600'
+                    : 'border-neutral-300 focus:border-neutral-900'
+                }`}
               />
             </div>
 
@@ -621,9 +676,10 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
               longitude={form.longitude}
               onPick={(lat, lng) => {
                 setZoneError('');
+                setCoordError('');
                 setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
               }}
-              onOutOfBounds={notifyOutOfZone}
+              onOutOfBounds={() => notifyOutOfZone()}
             />
           </div>
 
@@ -689,7 +745,7 @@ export default function ReportForm({ categories = [], complaints = [], onCreated
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || isCoordOutOfBounds}
             className="w-full rounded-xl bg-neutral-900 py-3 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
           >
             {submitting ? 'กำลังตรวจสอบและส่งข้อมูล...' : 'ส่งเรื่องร้องเรียน'}
