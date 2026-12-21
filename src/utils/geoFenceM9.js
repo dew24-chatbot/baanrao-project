@@ -4,7 +4,7 @@ export const M9_CENTER = {
 };
 
 // ปรับรัศมีตามขนาดจริงของหมู่ 9 ต.คลองห้า (เช่น 800 - 1500 เมตร)
-export const M9_RADIUS_METERS = 1200;
+export const M9_RADIUS_METERS = 1000;
 
 export const M9_BOUNDS = [
   [M9_CENTER.lat - 0.035, M9_CENTER.lng - 0.045],
