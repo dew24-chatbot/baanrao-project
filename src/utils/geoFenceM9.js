@@ -1,14 +1,26 @@
 export const M9_CENTER = {
-  lat: 14.105345622364913,
-  lng: 100.7101950777578,
+  lat: 14.105333640885096,
+  lng: 100.71018502440722,
 };
 
-// ปรับรัศมีตามขนาดจริงของหมู่ 9 ต.คลองห้า (เช่น 800 - 1500 เมตร)
-export const M9_RADIUS_METERS = 1000;
+export const M9_HALF_SIZE_METERS = 1000;
 
+const LAT_DELTA = M9_HALF_SIZE_METERS / 111320;
+const LNG_DELTA =
+  M9_HALF_SIZE_METERS / (111320 * Math.cos((M9_CENTER.lat * Math.PI) / 180));
+
+// [southWest, northEast] สำหรับ maxBounds ของ Leaflet
 export const M9_BOUNDS = [
-  [M9_CENTER.lat - 0.035, M9_CENTER.lng - 0.045],
-  [M9_CENTER.lat + 0.035, M9_CENTER.lng + 0.045],
+  [M9_CENTER.lat - LAT_DELTA, M9_CENTER.lng - LNG_DELTA],
+  [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng + LNG_DELTA],
+];
+
+// ลำดับมุมตามเข็มนาฬิกา: NW -> NE -> SE -> SW สำหรับ L.polygon
+export const M9_BOX_POLYGON = [
+  [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng - LNG_DELTA],
+  [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng + LNG_DELTA],
+  [M9_CENTER.lat - LAT_DELTA, M9_CENTER.lng + LNG_DELTA],
+  [M9_CENTER.lat - LAT_DELTA, M9_CENTER.lng - LNG_DELTA],
 ];
 
 export function distanceMeters(lat1, lon1, lat2, lon2) {
@@ -26,5 +38,12 @@ export function isInsideMoo9(lat, lng) {
   const latNum = Number(lat);
   const lngNum = Number(lng);
   if (Number.isNaN(latNum) || Number.isNaN(lngNum)) return false;
-  return distanceMeters(latNum, lngNum, M9_CENTER.lat, M9_CENTER.lng) <= M9_RADIUS_METERS;
+
+  const [[minLat, minLng], [maxLat, maxLng]] = M9_BOUNDS;
+  return (
+    latNum >= minLat &&
+    latNum <= maxLat &&
+    lngNum >= minLng &&
+    lngNum <= maxLng
+  );
 }

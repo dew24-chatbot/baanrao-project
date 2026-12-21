@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { STATUS_META, escapeHtml } from '../constants/complaintMeta';
-import { M9_CENTER, M9_RADIUS_METERS } from '../utils/geoFenceM9';
+import { M9_CENTER, M9_BOX_POLYGON } from '../utils/geoFenceM9';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -16,7 +16,7 @@ export default function ComplaintsMap({ complaints }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
-  const boundaryCircleRef = useRef(null);
+  const boundaryBoxRef = useRef(null);
 
   const mappedItems = useMemo(
     () =>
@@ -43,8 +43,7 @@ export default function ComplaintsMap({ complaints }) {
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
 
-    const boundaryCircle = L.circle([M9_CENTER.lat, M9_CENTER.lng], {
-      radius: M9_RADIUS_METERS,
+    const boundaryBox = L.polygon(M9_BOX_POLYGON, {
       color: '#171717',
       weight: 2,
       fillColor: '#171717',
@@ -52,14 +51,14 @@ export default function ComplaintsMap({ complaints }) {
       interactive: false,
     }).addTo(map);
 
-    boundaryCircleRef.current = boundaryCircle;
+    boundaryBoxRef.current = boundaryBox;
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
 
     return () => {
-      if (boundaryCircleRef.current) {
-        map.removeLayer(boundaryCircleRef.current);
-        boundaryCircleRef.current = null;
+      if (boundaryBoxRef.current) {
+        map.removeLayer(boundaryBoxRef.current);
+        boundaryBoxRef.current = null;
       }
       map.remove();
       mapInstanceRef.current = null;
@@ -111,7 +110,7 @@ export default function ComplaintsMap({ complaints }) {
         <h2 className="text-base font-bold text-neutral-900">แผนที่จุดแจ้งปัญหาชุมชน</h2>
         <p className="text-xs text-neutral-500">
           แสดงหมุดที่มีพิกัดละติจูดและลองจิจูดทั้งหมด ({mappedItems.length} รายการจาก{' '}
-          {complaints.length} เรื่อง) • เส้นวงกลมแสดงขอบเขตหมู่ 9 ต.คลองห้า
+          {complaints.length} เรื่อง) • กรอบ 4 มุมแสดงขอบเขตหมู่ 9 ต.คลองห้า (ระยะ 1,000 ม. จากจุดกึ่งกลาง)
         </p>
       </div>
       <div
