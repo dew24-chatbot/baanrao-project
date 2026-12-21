@@ -3,19 +3,19 @@ export const M9_CENTER = {
   lng: 100.71018502440722,
 };
 
-export const M9_HALF_SIZE_METERS = 1000;
+// ปรับระยะครึ่งกรอบ (เมตร) ตามแนวเขตหมู่ 9 ที่ต้องการครอบคลุม
+export const M9_HALF_LAT_METERS = 850; // เหนือ-ใต้
+export const M9_HALF_LNG_METERS = 900; // ตะวันออก-ตะวันตก
 
-const LAT_DELTA = M9_HALF_SIZE_METERS / 111320;
+const LAT_DELTA = M9_HALF_LAT_METERS / 111320;
 const LNG_DELTA =
-  M9_HALF_SIZE_METERS / (111320 * Math.cos((M9_CENTER.lat * Math.PI) / 180));
+  M9_HALF_LNG_METERS / (111320 * Math.cos((M9_CENTER.lat * Math.PI) / 180));
 
-// [southWest, northEast] สำหรับ maxBounds ของ Leaflet
 export const M9_BOUNDS = [
   [M9_CENTER.lat - LAT_DELTA, M9_CENTER.lng - LNG_DELTA],
   [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng + LNG_DELTA],
 ];
 
-// ลำดับมุมตามเข็มนาฬิกา: NW -> NE -> SE -> SW สำหรับ L.polygon
 export const M9_BOX_POLYGON = [
   [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng - LNG_DELTA],
   [M9_CENTER.lat + LAT_DELTA, M9_CENTER.lng + LNG_DELTA],
