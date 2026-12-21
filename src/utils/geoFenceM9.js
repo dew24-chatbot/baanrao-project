@@ -3,9 +3,9 @@ export const M9_CENTER = {
   lng: 100.71018502440722,
 };
 
-// ปรับระยะครึ่งกรอบ (เมตร) ตามแนวเขตหมู่ 9 ที่ต้องการครอบคลุม
-export const M9_HALF_LAT_METERS = 850; // เหนือ-ใต้
-export const M9_HALF_LNG_METERS = 900; // ตะวันออก-ตะวันตก
+// ปรับระยะครึ่งกรอบ (เมตร) — เพิ่มฝั่งซ้าย-ขวา (ตะวันออก-ตะวันตก)
+export const M9_HALF_LAT_METERS = 850;  // เหนือ-ใต้
+export const M9_HALF_LNG_METERS = 1450; // ซ้าย-ขวา (ตะวันออก-ตะวันตก)
 
 const LAT_DELTA = M9_HALF_LAT_METERS / 111320;
 const LNG_DELTA =
